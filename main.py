@@ -16,6 +16,11 @@ Material Design 风格：
 - 滚动容器内的卡片必须 size_hint_y=None 并绑定 minimum_height，
   否则会被 Kivy 压扁成均分高度导致控件重叠
 
+收敛说明（v2）：
+- 单一 UI 入口：本文件即唯一主界面，不再 try/except 切换 kivy_enhanced_app。
+- 设计 Token 统一在 ui_tokens.py；复用组件（Accordion / 语义卡 / FAB）在 ui_widgets.py。
+- Android 安全区（刘海 / 手势导航条）与软键盘避让在 _system_insets.py 处理。
+
 本地运行（桌面调试）：
     python main.py
 
@@ -58,6 +63,24 @@ from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 from kivy.utils import platform
 
+# 统一设计 Token 与复用组件（工业蓝 #1E88E5 主色）
+from ui_tokens import (
+    ACCENT, APPBAR_H, AXIS, BG, BTN_H, CARD, CARD_BORDER, CARD_ELEV,
+    CARD_PAD, CARD_PAD_S, CIRCLE_BTN_D, DANGER, FIELD_H, GAP_L, GAP_M,
+    GAP_S, GAP_XS, GRID, INPUT_H, LAYER_ROW_H, METRIC_H, NAV_H, PAGE_PAD,
+    PRIMARY, PRIMARY_DK, RADIUS_BTN, RADIUS_CARD, RADIUS_INPUT,
+    TEXT_BODY, TEXT_CAPTION, TEXT_DISPLAY, TEXT_LABEL, TEXT_SMALL,
+    TEXT_TITLE, TOUCH_TARGET, TEXT, TEXT_DIM, GAP_XL, GUTTER,
+)
+from _system_insets import insets_px
+from ui_widgets import (
+    AccordionSection,
+    FAB,
+    SemanticMetricCard,
+    StepperRow,
+    trigger_haptic,
+)
+
 
 def _setup_cjk_font():
     """在 Android 上启用系统自带的中文字体（Google Noto CJK），不打包字体文件。
@@ -84,21 +107,6 @@ def _setup_cjk_font():
 
 
 _setup_cjk_font()
-
-
-# ============ Material Design 深色主题 ============
-BG          = (0.071, 0.071, 0.071, 1.0)     # #121212  页面背景
-CARD        = (0.145, 0.153, 0.165, 1.0)     # #25272A  卡片背景
-CARD_ELEV   = (0.176, 0.192, 0.212, 1.0)     # 输入框 / 抬升控件底色
-CARD_BORDER = (0.271, 0.302, 0.353, 1.0)     # 卡片 / 控件描边
-PRIMARY     = (0.118, 0.533, 0.898, 1.0)     # #1E88E5  主色（深天蓝）
-PRIMARY_DK  = (0.082, 0.396, 0.753, 1.0)     # #1565C0  主色按压缩影
-ACCENT      = (1.0, 0.596, 0.0, 1.0)         # #FF9800  强调色（工业橙）
-TEXT        = (0.925, 0.929, 0.933, 1.0)     # #ECEDEE  主文字
-TEXT_DIM    = (0.612, 0.639, 0.686, 1.0)     # #9CA3AF  次要文字
-GRID        = (0.227, 0.239, 0.259, 1.0)     # #3A3D42  图表网格线
-AXIS        = (0.353, 0.373, 0.416, 1.0)     # 坐标轴
-DANGER      = (0.937, 0.325, 0.314, 1.0)     # #EF5350  错误提示
 
 
 # ============ 工具 ============
@@ -158,7 +166,7 @@ class MdLabel(Label):
 
     def __init__(self, **kwargs):
         kwargs.setdefault("color", TEXT)
-        kwargs.setdefault("font_size", sp(14))
+        kwargs.setdefault("font_size", TEXT_BODY)
         kwargs.setdefault("halign", "left")
         kwargs.setdefault("valign", "middle")
         super().__init__(**kwargs)
@@ -171,19 +179,19 @@ class MdLabel(Label):
 def make_title(text, **kwargs):
     """卡片标题标签。"""
     kwargs.setdefault("bold", True)
-    kwargs.setdefault("font_size", sp(15))
+    kwargs.setdefault("font_size", TEXT_LABEL)
     kwargs.setdefault("size_hint_y", None)
-    kwargs.setdefault("height", dp(26))
+    kwargs.setdefault("height", GAP_XL + dp(2))
     return MdLabel(text=text, **kwargs)
 
 
 class MDCard(BoxLayout):
     """Material 卡片：圆角 + 微描边（canvas.before 绘制）。"""
 
-    def __init__(self, radius=dp(14), bg=CARD, border=CARD_BORDER, **kwargs):
+    def __init__(self, radius=RADIUS_CARD, bg=CARD, border=CARD_BORDER, **kwargs):
         kwargs.setdefault("orientation", "vertical")
-        kwargs.setdefault("spacing", dp(10))
-        kwargs.setdefault("padding", [dp(16), dp(14), dp(16), dp(14)])
+        kwargs.setdefault("spacing", GAP_M)
+        kwargs.setdefault("padding", CARD_PAD)
         super().__init__(**kwargs)
         self._radius = radius
         with self.canvas.before:
@@ -224,17 +232,17 @@ class UnitInput(BoxLayout):
 
         self.textinput = input_cls(
             text=default, halign=halign,
-            font_size=sp(15), foreground_color=TEXT,
+            font_size=TEXT_LABEL, foreground_color=TEXT,
             cursor_color=PRIMARY, cursor_width=dp(2),
             background_normal="", background_active="",
             background_color=(0, 0, 0, 0),
-            padding=[dp(12), dp(8), dp(8), dp(8)])
+            padding=[GAP_M, GAP_S, GAP_S, GAP_S])
         self.textinput.bind(focus=self._on_focus)
         self.add_widget(self.textinput)
 
         if unit:
             w = dp(max(28, 10 + len(unit) * 8))
-            u = MdLabel(text=unit, color=TEXT_DIM, font_size=sp(12),
+            u = MdLabel(text=unit, color=TEXT_DIM, font_size=TEXT_SMALL,
                         size_hint=(None, 1), width=w, halign="left")
             self.add_widget(u)
 
@@ -265,14 +273,19 @@ class UnitInput(BoxLayout):
 
 
 class FieldRow(BoxLayout):
-    """输入页一行：左侧标签 + 右侧圆角单位输入框。"""
+    """输入页一行：左侧标签 + 右侧圆角单位输入框。
+
+    标签宽度改为比例（size_hint_x），而非固定 112dp，避免长标签
+    （如「温度曲线取点数」）在窄屏被挤压换行。
+    """
 
     def __init__(self, label, unit="", default="", input_cls=FloatInput, **kwargs):
-        super().__init__(orientation="horizontal", spacing=dp(10),
-                         size_hint_y=None, height=dp(50), **kwargs)
-        self.label = MdLabel(text=label, font_size=sp(14),
-                             size_hint=(None, 1), width=dp(112))
-        self.field = UnitInput(unit=unit, default=default, input_cls=input_cls)
+        super().__init__(orientation="horizontal", spacing=GAP_M,
+                         size_hint_y=None, height=FIELD_H, **kwargs)
+        self.label = MdLabel(text=label, font_size=TEXT_BODY,
+                             size_hint_x=0.34)
+        self.field = UnitInput(unit=unit, default=default, input_cls=input_cls,
+                               size_hint_x=0.66)
         self.add_widget(self.label)
         self.add_widget(self.field)
 
@@ -288,8 +301,8 @@ class FieldRow(BoxLayout):
 class AccentButton(Button):
     """主色实心大按钮（Material 圆角），按压时加深。"""
 
-    def __init__(self, text, bg=PRIMARY, radius=dp(14), **kwargs):
-        kwargs.setdefault("font_size", sp(17))
+    def __init__(self, text, bg=PRIMARY, radius=RADIUS_BTN, **kwargs):
+        kwargs.setdefault("font_size", TEXT_TITLE)
         kwargs.setdefault("bold", True)
         kwargs.setdefault("color", (1.0, 1.0, 1.0, 1.0))
         super().__init__(text=text, background_normal="", background_down="",
@@ -317,7 +330,8 @@ class AccentButton(Button):
 class CircleButton(Button):
     """圆形按钮（步进器用）。"""
 
-    def __init__(self, text, on_click, diameter=dp(40), **kwargs):
+    def __init__(self, text, on_click, diameter=CIRCLE_BTN_D, **kwargs):
+        # 触控目标统一 ≥ 48dp（MD3 最小可点区域）
         kwargs.setdefault("font_size", sp(22))
         kwargs.setdefault("bold", True)
         kwargs.setdefault("color", TEXT)
@@ -351,12 +365,12 @@ class Stepper(BoxLayout):
     """「− / 值 / +」数字步进器（Material 风格，替代原生 Spinner）。"""
 
     def __init__(self, value=4, vmin=1, vmax=10, on_change=None, **kwargs):
-        super().__init__(orientation="horizontal", spacing=dp(10),
-                         size_hint=(None, None), size=(dp(148), dp(46)), **kwargs)
+        super().__init__(orientation="horizontal", spacing=GAP_M,
+                         size_hint=(None, None), size=(dp(168), INPUT_H), **kwargs)
         self._vmin, self._vmax = vmin, vmax
         self._value = value
         self._on_change = on_change
-        self.label = MdLabel(text=str(value), bold=True, font_size=sp(17),
+        self.label = MdLabel(text=str(value), bold=True, font_size=TEXT_DISPLAY,
                              halign="center")
         self.add_widget(CircleButton("-", self._dec))
         self.add_widget(self.label)
@@ -385,12 +399,12 @@ class StatRow(BoxLayout):
     """一行「标签 / 数值」展示（界面温度表、详细结果）。"""
 
     def __init__(self, label, value, **kwargs):
-        super().__init__(orientation="horizontal", spacing=dp(10),
-                         size_hint_y=None, height=dp(34), **kwargs)
-        self.add_widget(MdLabel(text=label, color=TEXT_DIM, font_size=sp(13),
-                                size_hint_x=0.62))
-        self.add_widget(MdLabel(text=value, color=TEXT, font_size=sp(13),
-                                bold=True, halign="right", size_hint_x=0.38))
+        super().__init__(orientation="horizontal", spacing=GAP_M,
+                         size_hint_y=None, height=dp(36), **kwargs)
+        self.add_widget(MdLabel(text=label, color=TEXT_DIM, font_size=TEXT_SMALL,
+                                size_hint_x=0.60))
+        self.add_widget(MdLabel(text=value, color=TEXT, font_size=TEXT_SMALL,
+                                bold=True, halign="right", size_hint_x=0.40))
 
 
 # ============ 温度曲线控件（纯 Canvas 绘制） ============
@@ -470,7 +484,7 @@ class CurveWidget(Widget):
             self._draw_text(f"{x0:.0f}", pad_l, pad_b - dp(18), TEXT_DIM)
             self._draw_text(f"{x1:.0f}", pad_l + iw, pad_b - dp(18), TEXT_DIM, anchor_right=True)
 
-    def _draw_text(self, text, x, y, color, font_size=sp(10), anchor_right=False):
+    def _draw_text(self, text, x, y, color, font_size=TEXT_CAPTION, anchor_right=False):
         """将文字渲染为纹理后绘制到画布；字体渲染失败时静默跳过。"""
         try:
             cl = CoreLabel(text=text, font_size=font_size, color=color)
@@ -490,8 +504,8 @@ class MetricCard(MDCard):
     """大字号指标高亮卡：顶部强调条 + 标题 / 大数值 / 单位。"""
 
     def __init__(self, title, unit="", accent=ACCENT, **kwargs):
-        kwargs.setdefault("padding", [dp(10), dp(14), dp(10), dp(10)])
-        kwargs.setdefault("radius", dp(12))
+        kwargs.setdefault("padding", [GAP_XS, GAP_S, GAP_XS, GAP_XS])
+        kwargs.setdefault("radius", RADIUS_CARD)
         kwargs.setdefault("spacing", dp(2))
         super().__init__(**kwargs)
         with self.canvas.before:
@@ -499,11 +513,15 @@ class MetricCard(MDCard):
             self._strip = RoundedRectangle(pos=(0.0, 0.0), size=(0.0, dp(3)),
                                            radius=[(dp(1.5), dp(1.5))] * 4)
         self.bind(pos=self._place_strip, size=self._place_strip)
-        self.title = MdLabel(text=title, color=TEXT_DIM, font_size=sp(12),
+        self.title = MdLabel(text=title, color=TEXT_DIM, font_size=TEXT_SMALL,
                              halign="center", size_hint_y=None, height=dp(20))
-        self.value = MdLabel(text="--", color=TEXT, bold=True, font_size=sp(24),
-                             halign="center", size_hint_y=None, height=dp(40))
-        self.unit_label = MdLabel(text=unit, color=TEXT_DIM, font_size=sp(11),
+        # 数值文本设置 text_size 允许自动收缩换行，窄屏（411dp）下 3 卡并排不溢出
+        self.value = MdLabel(text="--", color=TEXT, bold=True,
+                             font_size=TEXT_DISPLAY, halign="center",
+                             size_hint_y=None, height=dp(40))
+        self.value.bind(size=lambda *_a: setattr(self.value, "text_size",
+                                                 (self.value.width, None)))
+        self.unit_label = MdLabel(text=unit, color=TEXT_DIM, font_size=TEXT_CAPTION,
                                   halign="center", size_hint_y=None, height=dp(16))
         self.add_widget(self.title)
         self.add_widget(self.value)
@@ -520,12 +538,13 @@ class MetricCard(MDCard):
 
 # ============ 底部导航栏 ============
 class NavItem(Button):
-    """底部导航单项：顶部主色指示条 + 文字，点击回调 index。"""
+    """底部导航单项：图标 + 文字（两行），顶部主色指示条，点击回调 index。"""
 
-    def __init__(self, text, index, on_select, **kwargs):
-        kwargs.setdefault("font_size", sp(13))
-        super().__init__(text=text, color=TEXT_DIM, background_normal="",
-                         background_down="", background_color=(0, 0, 0, 0), **kwargs)
+    def __init__(self, icon, text, index, on_select, **kwargs):
+        kwargs.setdefault("font_size", TEXT_SMALL)
+        super().__init__(text=f"{icon}\n{text}", color=TEXT_DIM,
+                         background_normal="", background_down="",
+                         background_color=(0, 0, 0, 0), **kwargs)
         self.index = index
         self._cb = on_select
         self._active = False
@@ -551,13 +570,17 @@ class NavItem(Button):
 
 
 class BottomNavBar(BoxLayout):
-    """Material 底部导航栏（两个主页面：参数设置 / 计算结果）。"""
+    """Material 底部导航栏（两个主页面：参数设置 / 计算结果）。
 
-    NAV = [("参数设置", "inputs"), ("计算结果", "results")]
+    结构改为「图标+文字」两行（更接近 MD3 Bottom Navigation）：
+    NAV = [(图标符号, 文字, screen_name)]
+    """
+
+    NAV = [("⚙️", "参数设置", "inputs"), ("📊", "计算结果", "results")]
 
     def __init__(self, on_select, **kwargs):
         super().__init__(orientation="horizontal", spacing=0,
-                         size_hint_y=None, height=dp(60), **kwargs)
+                         size_hint_y=None, height=NAV_H, **kwargs)
         with self.canvas.before:
             Color(*CARD)
             self._bg = Rectangle(pos=self.pos, size=self.size)
@@ -565,11 +588,20 @@ class BottomNavBar(BoxLayout):
             self._top_line = Line(points=[0.0, 0.0, 0.0, 0.0], width=dp(1))
         self.bind(pos=self._sync, size=self._sync)
         self._items = []
-        for i, (text, _name) in enumerate(self.NAV):
-            item = NavItem(text, i, on_select)
+        for i, (icon, text, _name) in enumerate(self.NAV):
+            item = NavItem(icon, text, i, on_select)
             self._items.append(item)
             self.add_widget(item)
         self._items[0].set_active(True)
+
+    # 手势导航条（底部白色横条）安全区：动态改变导航栏高度与内边距
+    def apply_insets(self, bottom_px):
+        h = NAV_H + dp(bottom_px)
+        self.height = h
+        self.padding = [0, 0, 0, dp(bottom_px)]
+        # 让子项（NavItem）文字不压在导航条上
+        for item in self._items:
+            item.padding = [0, 0, 0, dp(bottom_px)]
 
     def _sync(self, *_args):
         self._bg.pos = self.pos
@@ -591,6 +623,7 @@ class InputScreen(Screen):
         self.name = "inputs"
         self.on_calc = on_calc
         self._layer_rows = []      # 每项: (name, thick, mat, k, rc) —— UnitInput/Spinner
+        self._layer_cards = []     # 与 _layer_rows 一一对应的卡片 Widget
         self._fields = {}          # key -> FieldRow
         self._build()
 
@@ -600,11 +633,10 @@ class InputScreen(Screen):
         # 外层 ScrollView：内部所有卡片均 auto_height（size_hint_y=None + minimum_height）
         scroll = ScrollView(bar_width=dp(4), bar_color=GRID,
                             bar_inactive_color=GRID)
-        content = BoxLayout(orientation="vertical", spacing=dp(12),
-                            padding=[dp(14), dp(14), dp(14), dp(14)],
-                            size_hint_y=None)
-        content.bind(minimum_height=content.setter("height"))
-        scroll.add_widget(content)
+        self.content = BoxLayout(orientation="vertical", spacing=GAP_M,
+                                 padding=list(PAGE_PAD), size_hint_y=None)
+        self.content.bind(minimum_height=self.content.setter("height"))
+        scroll.add_widget(self.content)
         root.add_widget(scroll)
 
         # ---- 卡片 1：窑体几何 ----
@@ -612,16 +644,17 @@ class InputScreen(Screen):
         geom.add_widget(make_title("窑体几何"))
         self._add_field(geom, "L_char", "窑内径", "m", "4")
         self._add_field(geom, "L_kiln", "窑长", "m", "60")
-        row = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(10))
-        row.add_widget(MdLabel(text="衬里层数", size_hint=(None, 1), width=dp(112)))
+        row = BoxLayout(size_hint_y=None, height=FIELD_H, spacing=GAP_M)
+        row.add_widget(MdLabel(text="衬里层数", font_size=TEXT_BODY,
+                               size_hint_x=0.34))
         self.stepper = Stepper(value=4, on_change=lambda *_a: self._rebuild_layers())
         row.add_widget(self.stepper)
         geom.add_widget(row)
-        self.layer_grid = BoxLayout(orientation="vertical", spacing=dp(6),
+        self.layer_grid = BoxLayout(orientation="vertical", spacing=GAP_S,
                                     size_hint_y=None)
         self.layer_grid.bind(minimum_height=self.layer_grid.setter("height"))
         geom.add_widget(self.layer_grid)
-        content.add_widget(geom)
+        self.content.add_widget(geom)
         self._rebuild_layers()
 
         # ---- 卡片 2：热工与烟气 ----
@@ -635,7 +668,8 @@ class InputScreen(Screen):
         self._add_field(thermal, "eps_wall", "内壁发射率", "", "0.85")
         self._add_field(thermal, "N_total", "温度曲线取点数", "点", "100",
                         input_cls=IntInput)
-        content.add_widget(thermal)
+        self.content.add_widget(thermal)
+
 
         # ---- 卡片 3：环境条件 ----
         env = auto_height(MDCard())
@@ -643,19 +677,19 @@ class InputScreen(Screen):
         self._add_field(env, "T_env", "环境温度", "°C", "25")
         self._add_field(env, "v_amb", "环境风速", "m/s", "2")
         self._add_field(env, "eps_shell", "外壳发射率", "", "0.85")
-        content.add_widget(env)
+        self.content.add_widget(env)
 
         # ---- 底部操作区（固定在页面底部，不随卡片滚动，避免遮挡输入框） ----
-        bottom = BoxLayout(orientation="vertical", spacing=dp(6),
-                           size_hint_y=None, height=dp(110),
-                           padding=[dp(14), dp(6), dp(14), dp(12)])
-        self.error_label = MdLabel(text="", color=DANGER, font_size=sp(13),
+        self.bottom = BoxLayout(orientation="vertical", spacing=GAP_S,
+                                size_hint_y=None, height=BTN_H + dp(48),
+                                padding=[GUTTER, dp(6), GUTTER, dp(12)])
+        self.error_label = MdLabel(text="", color=DANGER, font_size=TEXT_SMALL,
                                    halign="center", size_hint_y=None, height=dp(26))
-        bottom.add_widget(self.error_label)
-        btn = AccentButton(text="开始计算", size_hint_y=None, height=dp(54))
+        self.bottom.add_widget(self.error_label)
+        btn = AccentButton(text="开始计算", size_hint_y=None, height=BTN_H)
         btn.bind(on_press=lambda *_args: self._on_calc())
-        bottom.add_widget(btn)
-        root.add_widget(bottom)
+        self.bottom.add_widget(btn)
+        root.add_widget(self.bottom)
 
         self.add_widget(root)
 
@@ -666,125 +700,143 @@ class InputScreen(Screen):
         return row
 
     def _rebuild_layers(self):
-        """按层数重建层参数模块（每个材料层一个独立卡片模块）。
+        """按层数增量更新层参数模块，保留已有层卡片的输入值。
 
-        每个模块内分两行（适配手机竖屏，行间用分隔线隔开）：
-          第一行：层名称 / 厚度(mm) / 材料 / 温度相关(勾选)
-          第二行：导热系数 a / b / c / 接触热阻 Rc
-        勾选「温度相关」后启用 b/c 输入（支持科学计数法）；
-        材料下拉「自定义」+ 用户材料库，选中材料即用其 k_coef；
-        「保存」按钮将当前 a/b/c 保存到用户材料库。
-        模块之间用独立卡片分隔。
+        层数增加 → 末尾追加新卡片；减少 → 末尾移除多余卡片；
+        既有层（含用户已填的层名/厚度/材料/a/b/c）不被重建、不清空，
+        避免每次调整层数都全量 clear_widgets 丢失输入。
+        仅首次调用（或测试显式刷新）时在空列表上全量构建。
+
+        每个材料层一个独立卡片模块（见 _append_layer_card）。
         """
-        self.layer_grid.clear_widgets()
-        self._layer_rows.clear()
         n = self.stepper.value
         user_mats = material_names()
-        for i in range(n):
-            # ---- 每个材料层一个独立卡片模块 ----
-            # 关键：必须 auto_height（size_hint_y=None + 绑定 minimum_height→height）。
-            # 否则卡片默认 size_hint_y=1，而 layer_grid（size_hint_y=None）的
-            # minimum_height 只统计 size_hint_y=None 的子节点，导致卡片高度塌缩为 0，
-            # 内部固定高度的行（row1/row2 等）全部溢出互相重叠（导热系数输入区重叠即由此引起）。
-            card = auto_height(MDCard(spacing=dp(8), padding=[dp(12), dp(10), dp(12), dp(10)],
-                                      radius=dp(12)))
-
-            # 第一行：层名称 / 厚度 / 材料 / 温度相关
-            # 固定宽仅给 层名称/厚度/勾选框，其余全部留给「材料」下拉，避免被挤成细条
-            row1 = BoxLayout(spacing=dp(6), size_hint_y=None, height=dp(44))
-            name = UnitInput(input_cls=TextInput, unit="", default=f"层{i+1}",
-                             halign="left", height=dp(42))
-            name.textinput.multiline = False    # 普通文本输入，支持中文层名
-            name.size_hint_x = None
-            name.width = dp(72)
-            thick = UnitInput(unit="mm", default="50", height=dp(42))
-            thick.size_hint_x = None
-            thick.width = dp(70)
-            mat = Spinner(text="自定义", values=["自定义"] + user_mats,
-                          size_hint_x=1, font_size=sp(12),
-                          background_color=CARD_ELEV)
-            temp_cb = CheckBox(size_hint_x=None, width=dp(36), color=PRIMARY)
-            row1.add_widget(name)
-            row1.add_widget(thick)
-            row1.add_widget(mat)
-            row1.add_widget(temp_cb)
-            card.add_widget(row1)
-
-            # 第一行下方小注：材料 / 温度相关（勾选后启用 b、c）
-            hint1 = BoxLayout(spacing=dp(6), size_hint_y=None, height=dp(18))
-            hint1.add_widget(Widget(size_hint_x=None, width=dp(72)))
-            hint1.add_widget(Widget(size_hint_x=None, width=dp(70)))
-            hint1.add_widget(MdLabel(text="材料", color=TEXT_DIM, font_size=sp(10)))
-            hint1.add_widget(MdLabel(text="温度相关", color=TEXT_DIM, font_size=sp(10),
-                                     size_hint_x=None, width=dp(40)))
-            card.add_widget(hint1)
-
-            # 行间分隔线：清晰区分「第一行 / 第二行」
-            divider = BoxLayout(size_hint_y=None, height=dp(1))
-            with divider.canvas.before:
-                Color(*CARD_BORDER)
-                divider._line_rect = Rectangle(pos=divider.pos, size=divider.size)
-            divider.bind(pos=lambda *_a, d=divider: setattr(d._line_rect, "pos", d.pos),
-                         size=lambda *_a, d=divider: setattr(d._line_rect, "size", d.size))
-            card.add_widget(divider)
-
-            # 第二行：导热系数 a / b / c + 接触热阻 Rc
-            row2 = BoxLayout(spacing=dp(6), size_hint_y=None, height=dp(44))
-            a_in = UnitInput(unit="a", default="1.0", height=dp(42))
-            a_in.size_hint_x = 1
-            b = UnitInput(unit="b", default="0.0", height=dp(42))
-            b.size_hint_x = 1
-            c = UnitInput(unit="c", default="0.0", height=dp(42))
-            c.size_hint_x = 1
-            rc = UnitInput(unit="", default="0.0", height=dp(42))
-            rc.size_hint_x = None
-            rc.width = dp(64)
-            row2.add_widget(a_in)
-            row2.add_widget(b)
-            row2.add_widget(c)
-            row2.add_widget(rc)
-            card.add_widget(row2)
-
-            # 第二行下方小注：a/b/c 组上方为弹性「导热系数」公式说明；
-            # Rc 输入框内不显示单位后缀，其说明「接触热阻 Rc」作为固定宽度
-            # （与 rc 输入框等宽 dp(64)）标签，右端与输入框精确对齐。
-            hint2 = BoxLayout(spacing=dp(6), size_hint_y=None, height=dp(18))
-            hint2.add_widget(MdLabel(text="导热系数 k=a+bT+cT²",
-                                     color=TEXT_DIM, font_size=sp(10),
-                                     size_hint_x=1))
-            hint2.add_widget(MdLabel(text="接触热阻 Rc", color=TEXT_DIM,
-                                     font_size=sp(10), halign="left",
-                                     size_hint_x=None, width=dp(64)))
-            card.add_widget(hint2)
-
-            # 保存到材料库按钮（仅自定义时可用）
-            save_btn = Button(text="保存到材料库", font_size=sp(13), bold=True,
-                              color=TEXT, size_hint_y=None, height=dp(36),
-                              background_normal="", background_down="",
-                              background_color=CARD_ELEV)
-            save_btn.bind(on_release=lambda *_a, row_=i: self._save_material(row_))
-            card.add_widget(save_btn)
-
-            self.layer_grid.add_widget(card)
-            self._layer_rows.append((name, thick, mat, a_in, b, c, rc, temp_cb,
-                                     save_btn))
-
-            # 勾选温度相关时启用 b/c
-            def _toggle(*_a, b_=b, c_=c, cb_=temp_cb):
-                b_.disabled = not cb_.active
-                c_.disabled = not cb_.active
-                # 未勾选温度相关时 b/c 显示为置灰但仍保留输入值
-                b_.opacity = 1.0
-                c_.opacity = 1.0
-            temp_cb.bind(active=_toggle)
-            _toggle()
-
-            # 选择材料时自动填充 a/b/c（并勾选温度相关）
-            def _on_mat(*_a, idx_=i, a_=a_in, b_=b, c_=c, cb_=temp_cb):
-                self._apply_material(idx_)
-            mat.bind(text=_on_mat)
-
+        cur = len(self._layer_rows)
+        if n > cur:
+            for i in range(cur, n):
+                self._append_layer_card(i, user_mats)
+        elif n < cur:
+            for _ in range(cur - n):
+                self._layer_rows.pop()
+                self.layer_grid.remove_widget(self._layer_cards.pop())
+        else:
+            # 层数不变：仅刷新既有层材料下拉（新增用户材料后可见）
+            for row in self._layer_rows:
+                row[2].values = ["自定义"] + user_mats
         self.layer_grid.height = self.layer_grid.minimum_height
+
+    def _append_layer_card(self, i: int, user_mats):
+        """构建第 i 个材料层卡片并加入 layer_grid。
+
+        卡片内两行（适配手机竖屏，行间用分隔线隔开）：
+          第一行：层名称 / 厚度(mm) / 温度相关(勾选)  + 独立全宽材料下拉
+          第二行：导热系数 a / b / c / 接触热阻 Rc
+        """
+        # ---- 每个材料层一个独立卡片模块 ----
+        # 关键：必须 auto_height（size_hint_y=None + 绑定 minimum_height→height）。
+        # 否则卡片默认 size_hint_y=1，而 layer_grid（size_hint_y=None）的
+        # minimum_height 只统计 size_hint_y=None 的子节点，导致卡片高度塌缩为 0，
+        # 内部固定高度的行（row1/row2 等）全部溢出互相重叠（导热系数输入区重叠即由此引起）。
+        card = auto_height(MDCard(spacing=GAP_S, padding=CARD_PAD_S,
+                                  radius=RADIUS_CARD))
+
+        # 第一行：层名称 / 厚度 / 温度相关（勾选）
+        # 材料下拉独立占一行，避免 1080p（411dp）下被并排控件挤成细条而截断。
+        # 层名弹性占据剩余宽度（长中文层名不再被压扁），厚度/勾选固定宽。
+        row1 = BoxLayout(spacing=GAP_XS, size_hint_y=None, height=LAYER_ROW_H)
+        name = UnitInput(input_cls=TextInput, unit="", default=f"层{i+1}",
+                         halign="left", height=INPUT_H)
+        name.textinput.multiline = False    # 普通文本输入，支持中文层名
+        name.size_hint_x = 1
+        thick = UnitInput(unit="mm", default="50", height=INPUT_H)
+        thick.size_hint_x = None
+        thick.width = dp(64)
+        temp_cb = CheckBox(size_hint_x=None, width=dp(36), color=PRIMARY)
+        row1.add_widget(name)
+        row1.add_widget(thick)
+        row1.add_widget(temp_cb)
+        card.add_widget(row1)
+
+        # 第一行下方小注：与上方输入框等宽对齐（层名 / 厚度 / 温度相关）
+        hint1 = BoxLayout(spacing=GAP_XS, size_hint_y=None, height=dp(18))
+        hint1.add_widget(MdLabel(text="层名", color=TEXT_DIM, font_size=TEXT_CAPTION,
+                                 size_hint_x=1))
+        hint1.add_widget(MdLabel(text="厚度", color=TEXT_DIM, font_size=TEXT_CAPTION,
+                                 size_hint_x=None, width=dp(64)))
+        hint1.add_widget(MdLabel(text="温度相关", color=TEXT_DIM, font_size=TEXT_CAPTION,
+                                 size_hint_x=None, width=dp(36)))
+        card.add_widget(hint1)
+
+        # 材料行：全宽 Spinner，长材料名完整显示不截断
+        mat_row = BoxLayout(spacing=GAP_XS, size_hint_y=None, height=INPUT_H)
+        mat = Spinner(text="自定义", values=["自定义"] + user_mats,
+                      size_hint_x=1, font_size=TEXT_BODY,
+                      background_color=CARD_ELEV)
+        mat_row.add_widget(mat)
+        card.add_widget(mat_row)
+        card.add_widget(MdLabel(text="材料", color=TEXT_DIM, font_size=TEXT_CAPTION,
+                                size_hint_y=None, height=dp(18)))
+
+        # 行间分隔线：清晰区分「第一行 / 第二行」
+        divider = BoxLayout(size_hint_y=None, height=dp(1))
+        with divider.canvas.before:
+            Color(*CARD_BORDER)
+            divider._line_rect = Rectangle(pos=divider.pos, size=divider.size)
+        divider.bind(pos=lambda *_a, d=divider: setattr(d._line_rect, "pos", d.pos),
+                     size=lambda *_a, d=divider: setattr(d._line_rect, "size", d.size))
+        card.add_widget(divider)
+
+        # 第二行：导热系数 a / b / c + 接触热阻 Rc
+        # a/b/c/Rc 弹性均分（各约 1/4），窄屏下不再互相挤压；
+        # 单位后缀用单字符（a/b/c/Rc），Rc 不再固定 64dp。
+        row2 = BoxLayout(spacing=GAP_XS, size_hint_y=None, height=LAYER_ROW_H)
+        a_in = UnitInput(unit="a", default="1.0", height=INPUT_H)
+        b = UnitInput(unit="b", default="0.0", height=INPUT_H)
+        c = UnitInput(unit="c", default="0.0", height=INPUT_H)
+        rc = UnitInput(unit="Rc", default="0.0", height=INPUT_H)
+        row2.add_widget(a_in)
+        row2.add_widget(b)
+        row2.add_widget(c)
+        row2.add_widget(rc)
+        card.add_widget(row2)
+
+        # 第二行下方小注：a/b/c 公式说明 + 接触热阻 Rc（等宽占位对齐）
+        hint2 = BoxLayout(spacing=GAP_XS, size_hint_y=None, height=dp(18))
+        hint2.add_widget(MdLabel(text="k=a+bT+cT²",
+                                 color=TEXT_DIM, font_size=TEXT_CAPTION,
+                                 size_hint_x=1))
+        hint2.add_widget(MdLabel(text="Rc", color=TEXT_DIM,
+                                 font_size=TEXT_CAPTION, halign="left",
+                                 size_hint_x=None, width=dp(40)))
+        card.add_widget(hint2)
+
+        # 保存到材料库按钮（仅自定义时可用）
+        save_btn = Button(text="保存到材料库", font_size=TEXT_SMALL, bold=True,
+                          color=TEXT, size_hint_y=None, height=dp(40),
+                          background_normal="", background_down="",
+                          background_color=CARD_ELEV)
+        save_btn.bind(on_release=lambda *_a, row_=i: self._save_material(row_))
+        card.add_widget(save_btn)
+
+        self.layer_grid.add_widget(card)
+        self._layer_cards.append(card)
+        self._layer_rows.append((name, thick, mat, a_in, b, c, rc, temp_cb,
+                                 save_btn))
+
+        # 勾选温度相关时启用 b/c
+        def _toggle(*_a, b_=b, c_=c, cb_=temp_cb):
+            b_.disabled = not cb_.active
+            c_.disabled = not cb_.active
+            # 未勾选温度相关时 b/c 显示为置灰但仍保留输入值
+            b_.opacity = 1.0
+            c_.opacity = 1.0
+        temp_cb.bind(active=_toggle)
+        _toggle()
+
+        # 选择材料时自动填充 a/b/c（并勾选温度相关）
+        def _on_mat(*_a, idx_=i, a_=a_in, b_=b, c_=c, cb_=temp_cb):
+            self._apply_material(idx_)
+        mat.bind(text=_on_mat)
 
     def _apply_material(self, idx: int):
         """选中材料库材料时，将其 k_coef 填充到当前层 a/b/c。"""
@@ -870,15 +922,23 @@ class ResultScreen(Screen):
         root = BoxLayout(orientation="vertical", spacing=dp(10),
                          padding=[dp(0), dp(10), dp(0), dp(0)])
 
-        # ---- 上半区：3 个指标高亮卡（横向排列，固定高度） ----
-        metrics = BoxLayout(orientation="horizontal", spacing=dp(10),
-                            size_hint_y=None, height=dp(110),
+        # ---- 上半区：3 个指标高亮卡 ----
+        # 1080p（411dp）窄屏下并排 3 卡会把大数值挤溢出，改为 2+1：
+        # 两个温度卡各占 50% 一行，烟气发射率整行铺开（数值较长也不溢出）。
+        metrics = BoxLayout(orientation="vertical", spacing=dp(10),
+                            size_hint_y=None, height=dp(170),
                             padding=[dp(14), 0, dp(14), 0])
+        temp_row = BoxLayout(orientation="horizontal", spacing=dp(10),
+                             size_hint_y=None, height=dp(88))
         self.m_outer = MetricCard("外壁面温度", "°C")
         self.m_inner = MetricCard("内壁面温度", "°C")
+        temp_row.add_widget(self.m_outer)
+        temp_row.add_widget(self.m_inner)
+        metrics.add_widget(temp_row)
         self.m_eg = MetricCard("烟气发射率", "—")
-        for m in (self.m_outer, self.m_inner, self.m_eg):
-            metrics.add_widget(m)
+        self.m_eg.size_hint_y = None
+        self.m_eg.height = dp(72)
+        metrics.add_widget(self.m_eg)
         root.add_widget(metrics)
 
         # ---- 导出按钮（结果页顶部） ----
@@ -1021,11 +1081,17 @@ class KilnApp(BoxLayout):
         self.add_widget(self.sm)
         self.nav = BottomNavBar(on_select=self._on_nav)
         self.add_widget(self.nav)
+        # 手势导航条安全区：底部加 inset，避免导航条/按钮被遮挡
+        _top, bottom = insets_px()
+        if bottom:
+            self.nav.apply_insets(bottom)
 
     # ---------- 顶部应用栏 ----------
     def _build_appbar(self):
-        bar = BoxLayout(size_hint_y=None, height=dp(50),
-                        padding=[dp(16), 0, dp(16), 0])
+        # 状态栏/刘海安全区：顶部加 inset，避免标题被刘海遮挡
+        top_inset, _bottom = insets_px()
+        bar = BoxLayout(size_hint_y=None, height=APPBAR_H + dp(top_inset),
+                        padding=[GAP_L, dp(top_inset), GAP_L, 0])
         with bar.canvas.before:
             Color(*CARD)
             self._bar_rect = Rectangle(pos=bar.pos, size=bar.size)
@@ -1034,7 +1100,7 @@ class KilnApp(BoxLayout):
         bar.bind(pos=lambda *_a: self._sync_appbar(bar),
                  size=lambda *_a: self._sync_appbar(bar))
         title = Label(text="水泥窑窑衬传热计算", color=TEXT, bold=True,
-                      font_size=sp(17), halign="left", valign="middle")
+                      font_size=TEXT_TITLE, halign="left", valign="middle")
         title.bind(size=lambda *_args: setattr(title, "text_size", title.size))
         bar.add_widget(title)
         self.add_widget(bar)
@@ -1046,7 +1112,8 @@ class KilnApp(BoxLayout):
 
     # ---------- 导航 ----------
     def _on_nav(self, index):
-        self.sm.current = BottomNavBar.NAV[index][1]
+        # NAV[index] = (图标, 显示文字, screen_name)；切换用 screen_name，不能用显示文字
+        self.sm.current = BottomNavBar.NAV[index][2]
         self.nav.set_index(index)
 
     # ---------- 计算 ----------
@@ -1068,16 +1135,12 @@ class HeatTransferApp(App):
     def build(self):
         from kivy.core.window import Window
         Window.clearcolor = BG
+        # 软键盘弹出时窗口自动收缩到键盘上方，底部按钮/导航条随之抬升（Kivy 2.3）
+        Window.softinput_mode = "resize"
         self.title = "水泥窑窑衬传热计算"
         return KilnApp()
 
 
 if __name__ == "__main__":
-    # 使用增强版 GUI（Accordion 折叠卡片 + Stepper 步进器 + Material Design 3）
-    try:
-        from kivy_enhanced_app import KilnHTApp
-        KilnHTApp().run()
-    except ImportError:
-        # 如果增强版组件不可用，回退到旧版
-        print("⚠️ 增强版 UI 组件加载失败，使用旧版界面")
-        HeatTransferApp().run()
+    # 单一 UI 入口：统一走本文件的主界面（吸收增强版组件于 ui_widgets.py）。
+    HeatTransferApp().run()
