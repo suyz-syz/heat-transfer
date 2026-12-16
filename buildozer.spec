@@ -67,12 +67,6 @@ android.api = 34
 # numpy==2.3.0 的 p4a recipe 要求 min_ndk_api_support = 24
 android.minapi = 24
 
-# (str) 固定 Android SDK build-tools 版本为稳定版。
-# 新版 buildozer 默认会请求 build-tools;38.0.0rc1，但该 rc 版本不在
-# Google SDK 仓库公开渠道，sdkmanager 找不到导致 CI 失败（Aidl not found）。
-# 34.0.0 与 android.api=34 匹配，是 Google 官方稳定版。
-android.buildtools_version = 34.0.0
-
 # (str) 固定 NDK 版本为 r27c：与 GitHub Actions ubuntu 镜像预装的
 # 27.3.13750724 (=r27c) 一致，避免 buildozer 自动选用过新的 r28c 导致 p4a 交叉编译失败
 android.ndk = 27c
