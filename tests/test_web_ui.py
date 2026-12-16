@@ -240,7 +240,8 @@ def test_slim_mode_hides_bc_columns(app):
     assert not app.exception
     assert len(_layer_widgets(app, "number_input", "_b")) == 0
     assert len(_layer_widgets(app, "number_input", "_a")) == 4
-    # 精简模式下 ⬆⬇🗑 收进弹出面板
+    # 精简模式下 ⬆⬇🗑 收进弹出面板：行内不再有 layer_*_up 按钮，
+    # 弹层内操作按钮改用 slim_ 前缀（见 _layer_ops）
     assert not _layer_widgets(app, "button", "_up")
 
 

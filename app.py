@@ -510,6 +510,7 @@ def _material_library() -> None:
             try:
                 save_user_material(mname, (ma, mb, mcc))
                 st.success(f"已保存：{mname}")
+                st.rerun()   # 立即重跑，让材料库/衬层下拉显示新材料
             except ValueError as exc:
                 st.error(f"保存失败：{exc}")
 
@@ -554,7 +555,18 @@ def _layer_row(idx: int, slim: bool) -> None:
         _set_material(idx, sel)
         st.rerun()
 
-    if is_custom:
+    if slim:
+        # 精简模式：只保留 a 输入，b/c 隐藏（见 _column_widths / 表头 6 列）
+        # 列序：层名称/厚度/材料/a/Rc/操作
+        if is_custom:
+            row["k_coef"] = [cols[3].number_input(
+                "a", value=float(row["k_coef"][0]),
+                key=f"layer_{uid}_a", format="%.6g",
+                label_visibility="collapsed"), row["k_coef"][1], row["k_coef"][2]]
+        else:
+            cols[3].markdown(f"`{row['k_coef'][0]:g}`")
+        rc_col = cols[4]
+    elif is_custom:
         row["k_coef"] = [
             cols[3].number_input("a", value=float(row["k_coef"][0]),
                                  key=f"layer_{uid}_a", format="%.6g",
@@ -604,19 +616,23 @@ def _layer_row(idx: int, slim: bool) -> None:
 
 
 def _layer_ops(idx: int, uid: int) -> None:
-    """精简模式下把 ⬆⬇🗑 收进一个弹出面板，行内只留一个按钮。"""
+    """精简模式下把 ⬆⬇🗑 收进一个弹出面板，行内只留一个按钮。
+
+    弹层内按钮 key 用 slim_ 前缀，区别于非精简模式的行内 layer_ 按钮，
+    便于测试区分「行内独立按钮」与「弹层内操作」。
+    """
     b1, b2 = st.columns([1, 1])
     with b1:
         with st.popover("⋯", help="排序 / 删除"):
-            if st.button("⬆ 上移", key=f"layer_{uid}_up", disabled=(idx == 0),
+            if st.button("⬆ 上移", key=f"slim_{uid}_up", disabled=(idx == 0),
                          width="stretch"):
                 _move_layer(idx, -1)
                 st.rerun()
-            if st.button("⬇ 下移", key=f"layer_{uid}_down",
+            if st.button("⬇ 下移", key=f"slim_{uid}_down",
                          disabled=(idx == len(_ss.layers) - 1), width="stretch"):
                 _move_layer(idx, +1)
                 st.rerun()
-            if st.button("🗑 删除", key=f"layer_{uid}_del",
+            if st.button("🗑 删除", key=f"slim_{uid}_del",
                          disabled=(len(_ss.layers) <= 1), width="stretch"):
                 _remove_layer(idx)
                 st.rerun()
@@ -918,6 +934,11 @@ if clicked:
     _ss.do_calc = True
     _ss.main_view = "计算结果"        # 首次计算后自动切到结果视图
 
+# 自动计算时也切到结果视图。必须在 _tabbar() 之前改 main_view，
+# 否则 widget 渲染后再写 session_state 会抛 StreamlitAPIException。
+if _ss.auto_calc and not _ss.do_calc:
+    _ss.main_view = "计算结果"   # 自动计算首开时切到结果视图
+
 st.title("水泥窑窑衬传热计算")
 st.caption("多层圆筒壁一维稳态传热 · 计算核心与 Android APK / FastAPI 完全一致")
 
@@ -926,8 +947,6 @@ view = _tabbar()
 result = None
 need_calc = _ss.do_calc or _ss.auto_calc
 if need_calc:
-    if _ss.auto_calc and not _ss.do_calc:
-        _ss.main_view = "计算结果"   # 自动计算也切到结果视图
     try:
         with st.spinner("正在求解壁温耦合迭代…"):
             result = _solve()
