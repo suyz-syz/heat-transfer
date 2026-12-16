@@ -77,34 +77,40 @@ jobs:
             echo "android-ndk-r27c 已存在（缓存），跳过链接"
           fi
 
-      - name: Preinstall build-tools (workaround buildozer 1.6.0 rc bug)
+      - name: Bootstrap SDK & preinstall build-tools (workaround buildozer rc bug)
         run: |
           # buildozer 1.6.0 从 sdkmanager 列表取最新 build-tools 时，用 packaging
           # 把 "38.0.0-rc1" 格式化成 "38.0.0rc1"（连字符丢失），sdkmanager 找不到
-          # 该包名导致 build-tools 装不上、aidl 缺失。这里用系统 sdkmanager 以
-          # 真实包名 "build-tools;38.0.0-rc1" 预装到 buildozer 的 SDK 目录，并把
-          # 目录统一改名/软链为 buildozer 期望的 38.0.0rc1（sdkmanager 对不同
-          # rc 包目录命名不一）。buildozer 读到已装即跳过安装、找到 aidl。
+          # 该包名 → build-tools 装不上 → aidl 缺失。
+          # 分两步规避：
+          #   1) 先跑一次 buildozer 让它下载 cmdline-tools / platform-tools
+          #      （这次会在 aidl 检查失败，属预期，用 || true 容忍）；
+          #   2) 用 buildozer 已装好的 sdkmanager 以真实包名
+          #      "build-tools;38.0.0-rc1" 预装到 $SDK/build-tools，软链目录为
+          #      buildozer 期望的 38.0.0rc1。
+          # 随后正式构建：buildozer 读到已装 38.0.0rc1 >= latest，跳过安装，aidl 通过。
+          set +e
+          buildozer -v android debug >/tmp/bootstrap.log 2>&1
+          set -e
           SDK="$HOME/.buildozer/android/platform/android-sdk"
           BT="$SDK/build-tools"
           mkdir -p "$BT"
-          SM="$(ls /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager 2>/dev/null || echo '')"
-          if [ -z "$SM" ]; then SM="$SDK/cmdline-tools/latest/bin/sdkmanager"; fi
-          if [ ! -d "$BT/38.0.0rc1" ]; then
-            if [ -x "$SM" ]; then
+          SM="$SDK/tools/bin/sdkmanager"
+          if [ -x "$SM" ]; then
+            if [ ! -d "$BT/38.0.0rc1" ]; then
               yes | "$SM" --sdk_root="$SDK" "build-tools;38.0.0-rc1" || true
-            else
-              echo "无 sdkmanager，无法预装 build-tools"
+              # 无论装出什么目录名，统一软链为 38.0.0rc1
+              for d in "$BT"/38.0.0*; do
+                [ -d "$d" ] && ln -sfn "$d" "$BT/38.0.0rc1" && break
+              done
             fi
-            # 无论装出什么目录名，统一软链为 38.0.0rc1
-            for d in "$BT"/38.0.0*; do
-              [ -d "$d" ] && ln -sfn "$d" "$BT/38.0.0rc1" && break
-            done
+          else
+            echo "sdkmanager 不存在，buildozer 可能未完成 SDK 初始化"
           fi
           if [ -d "$BT/38.0.0rc1" ] && [ -x "$BT/38.0.0rc1/aidl" ]; then
             echo "build-tools 38.0.0rc1 预装成功，aidl 可用"
           else
-            echo "build-tools 预装未成功（buildozer 将自行尝试，可能仍失败）"
+            echo "build-tools 预装未成功（正式构建可能仍失败）"
           fi
 
       - name: Build debug APK
