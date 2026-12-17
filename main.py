@@ -595,13 +595,14 @@ class BottomNavBar(BoxLayout):
         self._items[0].set_active(True)
 
     # 手势导航条（底部白色横条）安全区：动态改变导航栏高度与内边距
+    # bottom_px 为物理像素（与 Kivy 布局坐标一致），直接使用，不套 dp()
     def apply_insets(self, bottom_px):
-        h = NAV_H + dp(bottom_px)
+        h = NAV_H + bottom_px
         self.height = h
-        self.padding = [0, 0, 0, dp(bottom_px)]
+        self.padding = [0, 0, 0, bottom_px]
         # 让子项（NavItem）文字不压在导航条上
         for item in self._items:
-            item.padding = [0, 0, 0, dp(bottom_px)]
+            item.padding = [0, 0, 0, bottom_px]
 
     def _sync(self, *_args):
         self._bg.pos = self.pos
@@ -1090,8 +1091,9 @@ class KilnApp(BoxLayout):
     def _build_appbar(self):
         # 状态栏/刘海安全区：顶部加 inset，避免标题被刘海遮挡
         top_inset, _bottom = insets_px()
-        bar = BoxLayout(size_hint_y=None, height=APPBAR_H + dp(top_inset),
-                        padding=[GAP_L, dp(top_inset), GAP_L, 0])
+        # insets_px 返回物理像素（与 Kivy 布局坐标一致），直接相加，不能再套 dp()
+        bar = BoxLayout(size_hint_y=None, height=APPBAR_H + top_inset,
+                        padding=[GAP_L, top_inset, GAP_L, 0])
         with bar.canvas.before:
             Color(*CARD)
             self._bar_rect = Rectangle(pos=bar.pos, size=bar.size)
